@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { defaultAppSettings, normalizeAppSettings } from "./settings";
+import {
+  defaultAppSettings,
+  defaultTranslationTypography,
+  normalizeAppSettings,
+  normalizeTranslationTypography,
+} from "./settings";
 
 describe("normalizeAppSettings", () => {
   it("uses safe defaults for missing or invalid values", () => {
@@ -24,6 +29,12 @@ describe("normalizeAppSettings", () => {
         translationModel: "gemma3:4b",
         reviewModel: "qwen2.5:7b-instruct",
         librarySort: "modified-desc",
+        translationTypography: {
+          fontSize: 20,
+          fontFamily: "sans-serif",
+          lineHeight: 1.8,
+          textAlign: "justify",
+        },
         recentProjects: [
           {
             projectId: "project-1",
@@ -45,6 +56,12 @@ describe("normalizeAppSettings", () => {
       translationModel: "gemma3:4b",
       reviewModel: "qwen2.5:7b-instruct",
       librarySort: "modified-desc",
+      translationTypography: {
+        fontSize: 20,
+        fontFamily: "sans-serif",
+        lineHeight: 1.8,
+        textAlign: "justify",
+      },
       recentProjects: [
         {
           projectId: "project-1",
@@ -54,6 +71,31 @@ describe("normalizeAppSettings", () => {
         },
       ],
       projectLocations: ["C:/Research"],
+    });
+  });
+
+  it("normalizes translation typography without losing safe defaults", () => {
+    expect(
+      normalizeTranslationTypography({
+        fontSize: 99,
+        fontFamily: "comic-sans",
+        lineHeight: 2.5,
+        textAlign: "center",
+      }),
+    ).toEqual(defaultTranslationTypography);
+
+    expect(
+      normalizeTranslationTypography({
+        fontSize: 14,
+        fontFamily: "system",
+        lineHeight: 1.4,
+        textAlign: "justify",
+      }),
+    ).toEqual({
+      fontSize: 14,
+      fontFamily: "system",
+      lineHeight: 1.4,
+      textAlign: "justify",
     });
   });
 

@@ -126,6 +126,12 @@ Target characteristics:
 
 Left alignment should be a safe default. Justification can be optional.
 
+The translation toolbar exposes these reading preferences through a compact
+text-settings control immediately before the resegmentation action. Changes to
+font size, reading font, line spacing, and alignment apply immediately and are
+stored as application-level preferences. The control also offers an explicit
+reset to the safe defaults.
+
 ## Search
 
 Reader search should eventually support:

@@ -1036,6 +1036,9 @@ export function App({
             key={selectedDocument?.documentId ?? "empty"}
             locked={panelLocks.translation}
             onProcess={processDocumentInBackground}
+            onTypographyChange={(translationTypography) =>
+              updateSettings({ ...settings, translationTypography })
+            }
             onToggleExperimentalResegmentation={
               toggleExperimentalResegmentation
             }
@@ -1051,6 +1054,7 @@ export function App({
             }
             ref={translationReaderRef}
             rootPath={snapshot?.project.root ?? null}
+            typography={settings.translationTypography}
           />
         </article>
       </section>

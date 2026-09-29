@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import ReactMarkdown from "react-markdown";
@@ -22,6 +23,7 @@ import {
   stripReaderMetadata,
 } from "../../application/pipeline/textPipeline";
 import type { ReaderDocument, SourceSegment } from "../../domain/processing";
+import type { TranslationTypography } from "../../domain/settings";
 import {
   translationFootnoteBoundary,
   translationPageBoundary,
@@ -37,7 +39,15 @@ type MarkdownReaderProps = {
   onUserIntent?(): void;
   onViewportChange?(): void;
   projectedSegmentIds?: string[];
+  typography: TranslationTypography;
 };
+
+const translationFontFamilies = {
+  serif: 'Georgia, "Times New Roman", "Liberation Serif", serif',
+  "sans-serif": 'Inter, "Segoe UI", Arial, sans-serif',
+  system:
+    'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+} satisfies Record<TranslationTypography["fontFamily"], string>;
 
 function markdownForSegment(source: SourceSegment | undefined, text: string) {
   if (source?.blockType === "heading") return `## ${text}`;
@@ -64,6 +74,7 @@ export const MarkdownReader = forwardRef<
     onUserIntent,
     onViewportChange,
     projectedSegmentIds = [],
+    typography,
   },
   ref,
 ) {
@@ -194,6 +205,15 @@ export const MarkdownReader = forwardRef<
       onTouchStart={onUserIntent}
       onWheel={onUserIntent}
       ref={scrollRef}
+      style={
+        {
+          "--translation-font-family":
+            translationFontFamilies[typography.fontFamily],
+          "--translation-font-size": `${typography.fontSize}px`,
+          "--translation-line-height": typography.lineHeight,
+          "--translation-text-align": typography.textAlign,
+        } as CSSProperties
+      }
       tabIndex={0}
     >
       <MarkdownRenderBoundary markdown={boundaryMarkdown}>

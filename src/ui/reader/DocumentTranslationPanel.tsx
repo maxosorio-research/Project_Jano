@@ -1,10 +1,24 @@
-import { forwardRef, useImperativeHandle, useRef } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import type { SourceFileGateway } from "../../application/ports/SourceFileGateway";
 import type { ReaderSurfaceHandle } from "../../application/reader/semanticScroll";
 import type { BackgroundProcessingJob } from "../../application/pipeline/backgroundDocumentProcessing";
 import type { ExperimentalResegmentationReport } from "../../application/reader/experimentalResegmentation";
 import type { ReaderDocument } from "../../domain/processing";
 import type { DocumentSummary } from "../../domain/project";
+import {
+  defaultTranslationTypography,
+  type TranslationFontFamily,
+  type TranslationLineHeight,
+  type TranslationTextAlignment,
+  type TranslationTypography,
+} from "../../domain/settings";
 import { JanoIcon } from "../icons/JanoIcon";
 import { MarkdownReader } from "./MarkdownReader";
 
@@ -13,6 +27,7 @@ type DocumentTranslationPanelProps = {
   fileGateway: SourceFileGateway;
   locked?: boolean;
   onProcess(): void;
+  onTypographyChange(typography: TranslationTypography): void;
   onToggleExperimentalResegmentation(): void;
   onSelectionChange?(segmentIds: string[]): void;
   onUserIntent?(): void;
@@ -23,6 +38,7 @@ type DocumentTranslationPanelProps = {
   readerDocumentLoaded?: boolean;
   resegmentationReport?: ExperimentalResegmentationReport | null;
   rootPath: string | null;
+  typography: TranslationTypography;
 };
 
 export const DocumentTranslationPanel = forwardRef<
@@ -34,6 +50,7 @@ export const DocumentTranslationPanel = forwardRef<
     fileGateway,
     locked = false,
     onProcess,
+    onTypographyChange,
     onToggleExperimentalResegmentation,
     onSelectionChange,
     onUserIntent,
@@ -44,6 +61,7 @@ export const DocumentTranslationPanel = forwardRef<
     readerDocumentLoaded = false,
     resegmentationReport = null,
     rootPath,
+    typography,
   }: DocumentTranslationPanelProps,
   ref,
 ) {
@@ -90,6 +108,10 @@ export const DocumentTranslationPanel = forwardRef<
                   : "Traducción Jano alineada"}
             </span>
             <div className="translation-result-actions">
+              <TranslationTypographyMenu
+                onChange={onTypographyChange}
+                value={typography}
+              />
               <button
                 aria-pressed={Boolean(resegmentationReport)}
                 className={`secondary-button button-with-icon ${
@@ -152,6 +174,7 @@ export const DocumentTranslationPanel = forwardRef<
             ref={readerRef}
             relativePath={document.translation.relativePath}
             rootPath={rootPath}
+            typography={typography}
           />
         </div>
       );
@@ -204,3 +227,174 @@ export const DocumentTranslationPanel = forwardRef<
     </div>
   );
 });
+
+function TranslationTypographyMenu({
+  onChange,
+  value,
+}: {
+  onChange(value: TranslationTypography): void;
+  value: TranslationTypography;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    globalThis.document.addEventListener("pointerdown", closeOnOutsidePointer);
+    globalThis.document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      globalThis.document.removeEventListener(
+        "pointerdown",
+        closeOnOutsidePointer,
+      );
+      globalThis.document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  function update(next: Partial<TranslationTypography>) {
+    onChange({ ...value, ...next });
+  }
+
+  return (
+    <div className="translation-typography" ref={rootRef}>
+      <button
+        aria-controls={menuId}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label="Ajustes de texto"
+        className={`secondary-button typography-trigger ${open ? "active" : ""}`}
+        onClick={() => setOpen((current) => !current)}
+        title="Ajustar texto de la traducción"
+        type="button"
+      >
+        <JanoIcon name="ajustes" size={16} />
+      </button>
+      {open ? (
+        <div
+          aria-label="Ajustes de texto de la traducción"
+          className="translation-typography-menu"
+          id={menuId}
+          role="dialog"
+        >
+          <div className="translation-typography-header">
+            <strong>Ajustes de texto</strong>
+            <button
+              aria-label="Cerrar ajustes de texto"
+              className="typography-close"
+              onClick={() => setOpen(false)}
+              type="button"
+            >
+              <JanoIcon name="cerrar" size={14} />
+            </button>
+          </div>
+
+          <div className="typography-setting">
+            <span id={`${menuId}-size`}>Tamaño</span>
+            <div
+              aria-labelledby={`${menuId}-size`}
+              className="typography-size-controls"
+              role="group"
+            >
+              <button
+                aria-label="Disminuir tamaño de letra"
+                disabled={value.fontSize <= 14}
+                onClick={() => update({ fontSize: value.fontSize - 1 })}
+                type="button"
+              >
+                A−
+              </button>
+              <output aria-live="polite">{value.fontSize} px</output>
+              <button
+                aria-label="Aumentar tamaño de letra"
+                disabled={value.fontSize >= 24}
+                onClick={() => update({ fontSize: value.fontSize + 1 })}
+                type="button"
+              >
+                A+
+              </button>
+            </div>
+          </div>
+
+          <label className="typography-setting">
+            <span>Fuente</span>
+            <select
+              onChange={(event) =>
+                update({
+                  fontFamily: event.target.value as TranslationFontFamily,
+                })
+              }
+              value={value.fontFamily}
+            >
+              <option value="serif">Serif</option>
+              <option value="sans-serif">Sans serif</option>
+              <option value="system">Sistema</option>
+            </select>
+          </label>
+
+          <label className="typography-setting">
+            <span>Interlineado</span>
+            <select
+              onChange={(event) =>
+                update({
+                  lineHeight: Number(
+                    event.target.value,
+                  ) as TranslationLineHeight,
+                })
+              }
+              value={value.lineHeight}
+            >
+              <option value="1.4">Compacto</option>
+              <option value="1.62">Cómodo</option>
+              <option value="1.8">Amplio</option>
+            </select>
+          </label>
+
+          <div className="typography-setting">
+            <span id={`${menuId}-alignment`}>Alineación</span>
+            <div
+              aria-labelledby={`${menuId}-alignment`}
+              className="typography-alignment-controls"
+              role="group"
+            >
+              {(
+                [
+                  ["left", "Izquierda"],
+                  ["justify", "Justificada"],
+                ] as Array<[TranslationTextAlignment, string]>
+              ).map(([alignment, label]) => (
+                <button
+                  aria-pressed={value.textAlign === alignment}
+                  className={value.textAlign === alignment ? "active" : ""}
+                  key={alignment}
+                  onClick={() => update({ textAlign: alignment })}
+                  type="button"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            className="typography-reset"
+            disabled={
+              JSON.stringify(value) ===
+              JSON.stringify(defaultTranslationTypography)
+            }
+            onClick={() => onChange(defaultTranslationTypography)}
+            type="button"
+          >
+            Restablecer valores
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

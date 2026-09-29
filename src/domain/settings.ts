@@ -2,6 +2,16 @@ export type OcrPolicy = "when-needed" | "never";
 export type ReviewLevel = "none" | "normal" | "strict";
 export type LibrarySort =
   "name-asc" | "name-desc" | "modified-desc" | "modified-asc";
+export type TranslationFontFamily = "serif" | "sans-serif" | "system";
+export type TranslationTextAlignment = "left" | "justify";
+export type TranslationLineHeight = 1.4 | 1.62 | 1.8;
+
+export type TranslationTypography = {
+  fontSize: number;
+  fontFamily: TranslationFontFamily;
+  lineHeight: TranslationLineHeight;
+  textAlign: TranslationTextAlignment;
+};
 
 export type RecentProject = {
   projectId: string;
@@ -21,8 +31,16 @@ export type AppSettings = {
   translationModel: string;
   reviewModel: string;
   librarySort: LibrarySort;
+  translationTypography: TranslationTypography;
   recentProjects: RecentProject[];
   projectLocations: string[];
+};
+
+export const defaultTranslationTypography: TranslationTypography = {
+  fontSize: 17,
+  fontFamily: "serif",
+  lineHeight: 1.62,
+  textAlign: "left",
 };
 
 export const defaultAppSettings: AppSettings = {
@@ -36,6 +54,7 @@ export const defaultAppSettings: AppSettings = {
   translationModel: "translategemma:12b",
   reviewModel: "qwen2.5:7b-instruct",
   librarySort: "name-asc",
+  translationTypography: defaultTranslationTypography,
   recentProjects: [],
   projectLocations: [],
 };
@@ -83,8 +102,41 @@ export function normalizeAppSettings(value: unknown): AppSettings {
     librarySort: isLibrarySort(candidate.librarySort)
       ? candidate.librarySort
       : defaultAppSettings.librarySort,
+    translationTypography: normalizeTranslationTypography(
+      candidate.translationTypography,
+    ),
     recentProjects: normalizeRecentProjects(candidate.recentProjects),
     projectLocations: normalizeProjectLocations(candidate.projectLocations),
+  };
+}
+
+export function normalizeTranslationTypography(
+  value: unknown,
+): TranslationTypography {
+  if (!value || typeof value !== "object") {
+    return defaultTranslationTypography;
+  }
+  const candidate = value as Partial<TranslationTypography>;
+  return {
+    fontSize:
+      typeof candidate.fontSize === "number" &&
+      Number.isInteger(candidate.fontSize) &&
+      candidate.fontSize >= 14 &&
+      candidate.fontSize <= 24
+        ? candidate.fontSize
+        : defaultTranslationTypography.fontSize,
+    fontFamily:
+      candidate.fontFamily === "sans-serif" || candidate.fontFamily === "system"
+        ? candidate.fontFamily
+        : defaultTranslationTypography.fontFamily,
+    lineHeight:
+      candidate.lineHeight === 1.4 || candidate.lineHeight === 1.8
+        ? candidate.lineHeight
+        : defaultTranslationTypography.lineHeight,
+    textAlign:
+      candidate.textAlign === "justify"
+        ? candidate.textAlign
+        : defaultTranslationTypography.textAlign,
   };
 }
 

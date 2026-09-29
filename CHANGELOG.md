@@ -2,6 +2,14 @@
 
 Notable changes to Jano are recorded here.
 
+## Unreleased
+
+### Added
+
+- Persistent translation text controls beside **Resegmentar** for font size,
+  reading font, line spacing, and alignment, with a one-click reset to the
+  reader defaults.
+
 ## 0.1.0-rc.1 — 2026-09-20
 
 ### Included
