@@ -17,6 +17,7 @@ import "katex/dist/katex.min.css";
 import type { SourceFileGateway } from "../../application/ports/SourceFileGateway";
 import type { ReaderSurfaceHandle } from "../../application/reader/semanticScroll";
 import { selectedDomSegmentIds } from "../../application/reader/selectionProjection";
+import { escapeLiteralDollars } from "../../application/pipeline/mathProtection";
 import {
   footnoteMarker,
   pageMarker,
@@ -49,7 +50,12 @@ const translationFontFamilies = {
     'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
 } satisfies Record<TranslationTypography["fontFamily"], string>;
 
-function markdownForSegment(source: SourceSegment | undefined, text: string) {
+function markdownForSegment(
+  source: SourceSegment | undefined,
+  segmentText: string,
+) {
+  // Stored segment text is plain text: only explicit TeX may render as math.
+  const text = escapeLiteralDollars(segmentText);
   if (source?.blockType === "heading") return `## ${text}`;
   if (source?.blockType === "figure-marker") {
     return `> **Figura o gráfica en el original · página ${source.page}.**\n>\n> ${text}`;

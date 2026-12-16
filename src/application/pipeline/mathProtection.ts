@@ -4,8 +4,23 @@ import type {
   TranslatedSegment,
 } from "../../domain/processing";
 
-const MATH_PATTERN =
-  /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|\$[^$\n]+?\$|\b[pPrR]\s*(?:<|>|=|≤|≥|≠|≈)\s*-?\d+(?:[.,]\d+)?|\b[A-Za-z]\s*[_^]\s*(?:\{[^{}\n]+\}|[A-Za-z0-9]+)|\b[A-Za-z][₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹]+|[\p{Script=Greek}]|[∑∏∫√∞∂∆∇≤≥≠≈±×÷∈∉∪∩⊂⊆→←↔]/gu;
+const DISPLAY_TEX = String.raw`\$\$[\s\S]+?\$\$`;
+// Explicit inline TeX follows Pandoc's rule: the opening "$" is followed by a
+// non-space character, and the closing "$" is preceded by one and not followed
+// by a digit. A digit right after the opening "$" is read as currency, so
+// "$2 million … $3 million" stays translatable prose instead of a formula.
+const INLINE_TEX = String.raw`\$(?![\s\d$])[^$\n]*?(?<![\s\\])\$(?!\d)`;
+
+const MATH_PATTERN = new RegExp(
+  String.raw`${DISPLAY_TEX}|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|${INLINE_TEX}|\b[pPrR]\s*(?:<|>|=|≤|≥|≠|≈)\s*-?\d+(?:[.,]\d+)?|\b[A-Za-z]\s*[_^]\s*(?:\{[^{}\n]+\}|[A-Za-z0-9]+)|\b[A-Za-z][₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹]+|[\p{Script=Greek}]|[∑∏∫√∞∂∆∇≤≥≠≈±×÷∈∉∪∩⊂⊆→←↔]`,
+  "gu",
+);
+
+// An already escaped dollar, explicit TeX, or a literal dollar to escape.
+const DOLLAR_PATTERN = new RegExp(
+  String.raw`\\\$|${DISPLAY_TEX}|${INLINE_TEX}|\$`,
+  "gu",
+);
 
 const GREEK_LATEX: Record<string, string> = {
   α: "\\alpha",
@@ -118,7 +133,7 @@ export function restoreMathInTranslations(
   }
   return translations.map((translation) => {
     const restore = (value: string): string => {
-      let restored = value;
+      let restored = mode === "markdown" ? escapeLiteralDollars(value) : value;
       for (const math of bySegment.get(translation.segmentId) ?? []) {
         const replacement =
           mode === "markdown" && math.latex && math.confidence >= 0.9
@@ -128,7 +143,9 @@ export function restoreMathInTranslations(
             : mode === "markdown"
               ? literalMathForMarkdown(math)
               : math.source;
-        restored = restored.replaceAll(math.placeholder, replacement);
+        // A replacer function keeps "$$" literal; a replacement string would
+        // collapse it to "$" and turn display math into inline math.
+        restored = restored.replaceAll(math.placeholder, () => replacement);
       }
       return restored;
     };
@@ -144,6 +161,16 @@ export function restoreMathInTranslations(
         : { reviewedText: restore(translation.reviewedText) }),
     };
   });
+}
+
+/**
+ * Escapes every "$" that is not part of explicit TeX, so Markdown math
+ * renderers show currency and other literal dollars as text.
+ */
+export function escapeLiteralDollars(text: string): string {
+  return text.replace(DOLLAR_PATTERN, (match) =>
+    match === "$" ? "\\$" : match,
+  );
 }
 
 function literalMathForMarkdown(math: MathObject): string {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   batchSegments,
   footnoteMarker,
@@ -258,5 +258,35 @@ describe("text pipeline", () => {
         },
       ]),
     ).toThrow("cifras o referencias");
+  });
+});
+
+describe("long paragraph segmentation", () => {
+  const evidence =
+    "The effect is β = 0.25 (p < 0.05), e.g., see https://doi.org/10.1017/abc.2020.12 for details.";
+  const paragraph = `${"The model controls for district magnitude and turnout in every cycle. ".repeat(20)}${evidence} U.S. turnout rose.`;
+
+  function expectIntactSentenceChunks() {
+    const texts = segmentExtractedPages([
+      { page: 3, method: "native", text: paragraph },
+    ]).map((segment) => segment.text);
+
+    expect(texts.length).toBeGreaterThan(1);
+    expect(texts.every((text) => text.length <= 1_400)).toBe(true);
+    expect(texts.join(" ")).toBe(paragraph);
+    expect(texts.some((text) => text.includes(evidence))).toBe(true);
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("splits only at sentence boundaries and keeps decimals, DOIs and abbreviations intact", () => {
+    expectIntactSentenceChunks();
+  });
+
+  it("keeps the same guarantees when Intl.Segmenter is unavailable", () => {
+    vi.stubGlobal("Intl", { Segmenter: undefined });
+    expectIntactSentenceChunks();
   });
 });

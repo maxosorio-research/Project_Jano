@@ -368,24 +368,43 @@ function hasSignificantUncaptionedVisual(
 
 function splitLongParagraph(paragraph: string): string[] {
   if (paragraph.length <= MAX_SEGMENT_CHARACTERS) return [paragraph];
-  const sentences = paragraph.match(/[^.!?]+(?:[.!?]+[”"']?|$)/g) ?? [
-    paragraph,
-  ];
   const chunks: string[] = [];
   let current = "";
-  for (const sentence of sentences) {
-    const trimmed = sentence.trim();
+  for (const sentence of sentenceSpans(paragraph)) {
     if (
-      current &&
-      current.length + trimmed.length + 1 > MAX_SEGMENT_CHARACTERS
+      current.trim() &&
+      (current + sentence).trim().length > MAX_SEGMENT_CHARACTERS
     ) {
-      chunks.push(current);
+      chunks.push(current.trim());
       current = "";
     }
-    current = current ? `${current} ${trimmed}` : trimmed;
+    current += sentence;
   }
-  if (current) chunks.push(current);
+  if (current.trim()) chunks.push(current.trim());
   return chunks;
+}
+
+/**
+ * Splits only at sentence boundaries and returns spans that reproduce the
+ * paragraph exactly when concatenated, so decimals ("0.25"), DOIs, URLs and
+ * abbreviations such as "e.g." are never broken or re-spaced.
+ */
+function sentenceSpans(paragraph: string): string[] {
+  if (typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+    return Array.from(segmenter.segment(paragraph), ({ segment }) => segment);
+  }
+  const spans: string[] = [];
+  let start = 0;
+  for (const boundary of paragraph.matchAll(
+    /[.!?]+["'”’)\]]*\s+(?=[^\s\p{Ll}])/gu,
+  )) {
+    const end = boundary.index + boundary[0].length;
+    spans.push(paragraph.slice(start, end));
+    start = end;
+  }
+  if (start < paragraph.length) spans.push(paragraph.slice(start));
+  return spans;
 }
 
 function numericTokens(value: string): string[] {

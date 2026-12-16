@@ -10,6 +10,20 @@ Notable changes to Jano are recorded here.
   reading font, line spacing, and alignment, with a one-click reset to the
   reader defaults.
 
+### Fixed
+
+- Paragraphs longer than 1,400 characters are split only at sentence
+  boundaries and keep their exact text. Decimals, p-values, DOIs, URLs, and
+  abbreviations such as "e.g." are no longer broken or re-spaced
+  (`0.25` → `0. 25`) before translation.
+- A dollar sign counts as inline TeX only under Pandoc's rule, so currency such
+  as "$2 million … $3 million" is translated instead of being frozen as a
+  formula. The reader and the generated Markdown escape literal dollars, and
+  explicit `$$…$$` display math no longer collapses into inline math.
+- Documents processed earlier keep their stored segments. The reader stops
+  rendering their currency as formulas immediately; regenerate a translation
+  to repair split numbers and translate the affected spans.
+
 ## 0.1.0-rc.1 — 2026-09-20
 
 ### Included
