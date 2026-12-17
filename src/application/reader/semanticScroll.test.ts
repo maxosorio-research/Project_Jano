@@ -3,6 +3,7 @@ import type { Alignment } from "../../domain/processing";
 import {
   followerScrollTop,
   followsLeaderDirection,
+  leaderReadingPosition,
   mapSemanticPosition,
   type SegmentBounds,
 } from "./semanticScroll";
@@ -107,13 +108,142 @@ describe("semantic scroll mapping", () => {
       ).toBe(120);
     });
 
-    it("keeps the reading-order estimate when the original leads", () => {
+    it("maps the original's reading coordinate onto the translation", () => {
       expect(
         mapSemanticPosition(pairs, columns, translated, 250, "source"),
       ).toBe(50);
       expect(
         mapSemanticPosition(pairs, columns, translated, 750, "source"),
       ).toBe(150);
+    });
+  });
+
+  describe("when the original leads on a two-column page", () => {
+    // Both columns start at the same height; bands follow reading order.
+    const page: SegmentBounds[] = [
+      {
+        segmentId: "left",
+        start: 0,
+        end: 400,
+        pieces: [
+          { start: 100, end: 120, left: 0, right: 400 },
+          { start: 120, end: 140, left: 0, right: 400 },
+        ],
+      },
+      {
+        segmentId: "right",
+        start: 400,
+        end: 800,
+        pieces: [
+          { start: 100, end: 120, left: 450, right: 850 },
+          { start: 120, end: 140, left: 450, right: 850 },
+        ],
+      },
+    ];
+    const translationOfPage: SegmentBounds[] = [
+      { segmentId: "t-left", start: 0, end: 100 },
+      { segmentId: "t-right", start: 100, end: 200 },
+    ];
+    const pageAlignments: Alignment[] = [
+      {
+        alignmentId: "a-left",
+        sourceSegmentIds: ["left"],
+        targetSegmentIds: ["t-left"],
+        type: "1:1",
+        method: "fixture",
+      },
+      {
+        alignmentId: "a-right",
+        sourceSegmentIds: ["right"],
+        targetSegmentIds: ["t-right"],
+        type: "1:1",
+        method: "fixture",
+      },
+    ];
+
+    it("reads the exact line in the column under the pointer", () => {
+      expect(
+        leaderReadingPosition(page, 110, { pointerX: 600, maxGap: 300 }),
+      ).toBe(500);
+      expect(
+        leaderReadingPosition(page, 110, { pointerX: 100, maxGap: 300 }),
+      ).toBe(100);
+    });
+
+    it("stays in the column being read without a pointer", () => {
+      expect(leaderReadingPosition(page, 110, { near: 520, maxGap: 300 })).toBe(
+        500,
+      );
+      expect(leaderReadingPosition(page, 110, { maxGap: 300 })).toBe(100);
+    });
+
+    it("splits a line shared by two segments by the pointer or continuity", () => {
+      // "a" ends and "b" begins on the line spanning 100–120.
+      const shared: SegmentBounds[] = [
+        {
+          segmentId: "a",
+          start: 0,
+          end: 300,
+          pieces: [
+            { start: 80, end: 100, left: 0, right: 400 },
+            { start: 100, end: 120, left: 0, right: 200 },
+          ],
+        },
+        {
+          segmentId: "b",
+          start: 300,
+          end: 600,
+          pieces: [
+            { start: 100, end: 120, left: 200, right: 400 },
+            { start: 120, end: 140, left: 0, right: 400 },
+          ],
+        },
+      ];
+
+      expect(
+        leaderReadingPosition(shared, 110, { pointerX: 300, maxGap: 300 }),
+      ).toBe(375);
+      expect(
+        leaderReadingPosition(shared, 110, { near: 150, maxGap: 300 }),
+      ).toBe(225);
+    });
+
+    it("falls back to the estimate far from any line", () => {
+      expect(leaderReadingPosition(page, 2_000, { maxGap: 300 })).toBe(2_000);
+    });
+
+    it("does not move either panel when the leader changes", () => {
+      const translationFocus = 150;
+      const originalLine = mapSemanticPosition(
+        pageAlignments,
+        translationOfPage,
+        page,
+        translationFocus,
+        "translation",
+      );
+      const readingCoordinate = mapSemanticPosition(
+        pageAlignments,
+        translationOfPage,
+        page,
+        translationFocus,
+        "translation",
+        { followerPieces: false },
+      );
+      expect(originalLine).toBe(120);
+
+      const leaderPosition = leaderReadingPosition(page, originalLine!, {
+        near: readingCoordinate,
+        maxGap: 300,
+      });
+      expect(
+        mapSemanticPosition(
+          pageAlignments,
+          page,
+          translationOfPage,
+          leaderPosition,
+          "source",
+        ),
+      ).toBe(translationFocus);
     });
   });
 

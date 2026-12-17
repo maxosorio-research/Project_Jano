@@ -27,6 +27,7 @@ import type { SourceFileGateway } from "../application/ports/SourceFileGateway";
 import {
   followerScrollTop,
   followsLeaderDirection,
+  leaderReadingPosition,
   mapSemanticPosition,
   type ReaderSide,
   type ReaderSurfaceHandle,
@@ -151,6 +152,7 @@ export function App({
     source: null,
     translation: null,
   });
+  const lastSourceReadingRef = useRef<number | null>(null);
   const suppressedScrollRef = useRef<{
     side: ReaderSide;
     until: number;
@@ -607,6 +609,12 @@ export function App({
     }
   }
 
+  // Reading positions belong to one reader document.
+  useEffect(() => {
+    lastSourceReadingRef.current = null;
+    lastScrollTopRef.current = { source: null, translation: null };
+  }, [readerDocument]);
+
   const synchronizeFrom = useCallback(
     (leaderSide: ReaderSide, behavior: ScrollBehavior = "auto") => {
       if (scrollMode !== "synchronized" || !readerDocument) return;
@@ -639,8 +647,18 @@ export function App({
       lastScrollTopRef.current[leaderSide] = leaderSnapshot.scrollTop;
 
       const focusRatio = 0.35;
-      const leaderPosition =
+      const focusLine =
         leaderSnapshot.scrollTop + leaderSnapshot.viewportHeight * focusRatio;
+      // The original locates the exact line at its focus, choosing the
+      // column under the pointer or the one being read.
+      const leaderPosition =
+        leaderSide === "source"
+          ? leaderReadingPosition(leaderSnapshot.segments, focusLine, {
+              pointerX: leaderSnapshot.pointerX,
+              near: lastSourceReadingRef.current,
+              maxGap: leaderSnapshot.viewportHeight / 2,
+            })
+          : focusLine;
       const mappedPosition = mapSemanticPosition(
         readerDocument.alignments,
         leaderSnapshot.segments,
@@ -649,6 +667,19 @@ export function App({
         leaderSide,
       );
       if (mappedPosition === null) return;
+      // Remember where the original is read, so its column survives a change
+      // of leader.
+      lastSourceReadingRef.current =
+        leaderSide === "source"
+          ? leaderPosition
+          : mapSemanticPosition(
+              readerDocument.alignments,
+              leaderSnapshot.segments,
+              followerSnapshot.segments,
+              leaderPosition,
+              leaderSide,
+              { followerPieces: false },
+            );
       const nextScrollTop = followerScrollTop(
         mappedPosition,
         followerSnapshot,
@@ -660,8 +691,8 @@ export function App({
       ) {
         return;
       }
-      // The translation may follow the original's exact columns back up a
-      // page, but it never moves against the original while that one leads.
+      // The original may move back up to the next column as a follower, but
+      // the translation never moves against the original while it leads.
       if (
         behavior === "auto" &&
         leaderSide === "source" &&

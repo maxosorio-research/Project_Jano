@@ -104,7 +104,7 @@ The reader may later add a collapsible column on the right for inspecting alignm
 
 Processed documents can now load their persisted source segments, translations, and generated alignments into one reader session. The translated surface renders addressable segments, and the original PDF exposes page-local semantic anchors derived from segment order and text weight. A pure mapping layer handles alignment intervals, bidirectional interpolation, viewport focus placement, and a dead zone. The reader exposes synchronized/independent modes, explicit re-alignment, independent per-panel locks, panel ratios, PDF navigation, and zoom through the lower toolbar.
 
-This is the generated-translation vertical slice, not the final alignment solution. ADR 0016 adds line-accurate source locators for native PDF text: anchors, selection, and translation-led scrolling follow the real lines, including across columns. OCR-page locators, external translation alignment, persisted reading position, and contextual span projection remain follow-up work.
+This is the generated-translation vertical slice, not the final alignment solution. ADR 0016 adds line-accurate source locators for native PDF text: anchors, selection, and synchronized scrolling in both directions follow the real lines, including across columns. OCR-page locators, external translation alignment, persisted reading position, and contextual span projection remain follow-up work.
 
 Whole-segment bilingual selection projection is now connected to the same
 alignment groups. Selected text uses Jano amber; the projected counterpart uses

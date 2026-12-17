@@ -6,6 +6,8 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
 } from "react";
 import type {
   PdfDocumentAdapter,
@@ -231,6 +233,8 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
     const pageSizes =
       loadedSizes?.document === document ? loadedSizes.sizes : null;
     const pendingUpdate = useRef({ viewport: false, layout: false });
+    // On a multi-column page the column under the pointer is the one read.
+    const pointerX = useRef<number | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [scale, setScale] = useState(initialScale);
     const [locator, setLocator] = useState<SourceViewerLocator>({
@@ -258,6 +262,24 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
       scrollRef.current = element;
       setScrollRoot(element);
     }, []);
+
+    const trackPointer = useCallback((event: { clientX: number }) => {
+      pointerX.current = event.clientX;
+    }, []);
+    const handlePointerDown = useCallback(
+      (event: ReactPointerEvent) => {
+        trackPointer(event);
+        onUserIntent?.();
+      },
+      [onUserIntent, trackPointer],
+    );
+    const handleWheel = useCallback(
+      (event: ReactWheelEvent) => {
+        trackPointer(event);
+        onUserIntent?.();
+      },
+      [onUserIntent, trackPointer],
+    );
 
     const updateLocator = useCallback(() => {
       const scrollRoot = scrollRef.current;
@@ -421,6 +443,10 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
             const frameRect = frame.getBoundingClientRect();
             const top = frameRect.top - contentTop;
             const height = frameRect.height;
+            const horizontal = (value: number | undefined) =>
+              value === undefined
+                ? undefined
+                : frameRect.left + value * frameRect.width;
             const bands = readingBands(pageSegments);
             const pieces = pagePieces(pageSegments);
             for (const segment of pageSegments) {
@@ -437,6 +463,8 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
                       pieces: spans.map((span) => ({
                         start: top + span.start * height,
                         end: top + span.end * height,
+                        left: horizontal(span.left),
+                        right: horizontal(span.right),
                       })),
                     }
                   : {}),
@@ -448,6 +476,9 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
             viewportHeight: root.clientHeight,
             scrollHeight: root.scrollHeight,
             segments: bounds,
+            ...(pointerX.current === null
+              ? {}
+              : { pointerX: pointerX.current }),
           };
         },
         scrollTo(scrollTop, behavior = "auto") {
@@ -510,11 +541,12 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
           className={`pdf-scroll-view ${locked ? "reader-scroll-locked" : ""}`}
           onKeyDown={onUserIntent}
           onKeyUp={reportSelection}
-          onPointerDown={onUserIntent}
+          onPointerDown={handlePointerDown}
+          onPointerMove={trackPointer}
           onPointerUp={reportSelection}
           onScroll={handleScroll}
           onTouchStart={onUserIntent}
-          onWheel={onUserIntent}
+          onWheel={handleWheel}
           ref={assignScrollRoot}
           tabIndex={0}
         >

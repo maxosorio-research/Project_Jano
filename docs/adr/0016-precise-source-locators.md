@@ -35,11 +35,14 @@ it after reconstructing the reading order.
   - **as follower**, the original moves to the exact line that corresponds to
     the translation's reading position. When the next paragraph starts at the
     top of the next column, the original scrolls up to it;
-  - **as leader**, the original keeps the monotonic reading-band estimate,
-    because one scroll offset cannot tell which column the reader is looking
-    at. The translation never moves against the direction in which the
-    original is scrolled; after the translation led, it waits for the estimate
-    to catch up instead of jumping back.
+  - **as leader**, the original finds the exact line at its focus line and
+    converts it into the monotonic reading coordinate. On a multi-column page
+    the focus line crosses one line per column: the column under the pointer
+    is the one being read; without a pointer, the column read before. A line
+    shared by two segments is split the same way. Line weights are the same
+    in both directions, so changing which panel leads moves neither panel.
+    The translation never moves against the direction in which the original
+    is scrolled.
 - Experimental resegmentation shares a parent's line boxes among its sentence
   units by their character share.
 - Page frames take every page's real size before rendering, a finished render
@@ -53,8 +56,11 @@ it after reconstructing the reading order.
 - "Never moves backward" in the synchronization pass criteria refers to reading
   order. On a multi-column page the original may scroll up when the
   translation crosses into the next column.
-- When the original leads on a multi-column page, the translation still follows
-  the page-level reading estimate.
+- When the original leads on a multi-column page, the pointer selects the
+  column; with the keyboard alone, Jano stays in the column read before. On
+  F22 the leading original reaches the right segment on 791 of 791 lines with
+  the pointer on the line and on 760 without it; the misses are first lines
+  shared with the previous segment, which switch one line late.
 - Already processed documents keep approximate anchors until their translation
   is regenerated. OCR pages stay approximate until OCR word boxes are mapped.
 - Matching assumes that segmentation never reorders or rewrites letters and

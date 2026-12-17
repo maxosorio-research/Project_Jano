@@ -17,6 +17,12 @@ export type ReadingBand = {
   end: number;
 };
 
+/** A line's vertical span and, for real lines, its horizontal extent. */
+export type PageSpan = ReadingBand & {
+  left?: number;
+  right?: number;
+};
+
 type LocatedSegment = SourceSegment & { sourceLocator: SourceLocator };
 
 /**
@@ -76,16 +82,18 @@ export function pageAnchors(segments: SourceSegment[]): SegmentAnchor[] {
  */
 export function pagePieces(
   segments: SourceSegment[],
-): Map<string, ReadingBand[]> | null {
+): Map<string, PageSpan[]> | null {
   const firstLocated = segments.find(hasSourceLocator);
   if (!firstLocated) return null;
-  const pieces = new Map<string, ReadingBand[]>();
+  const pieces = new Map<string, PageSpan[]>();
   let previousEnd = firstLocated.sourceLocator.rects[0].y;
   for (const segment of segments) {
     if (hasSourceLocator(segment)) {
       const spans = segment.sourceLocator.rects.map((rect) => ({
         start: rect.y,
         end: rect.y + rect.height,
+        left: rect.x,
+        right: rect.x + rect.width,
       }));
       pieces.set(segment.segmentId, spans);
       previousEnd = spans[spans.length - 1].end;

@@ -86,7 +86,8 @@ with the build under test, then regenerate the structural fixture.
    two-column page, select a paragraph in each column and confirm that the
    highlight covers that paragraph's own lines. With the translation leading,
    confirm that the original moves up to the top of the right column when the
-   translation reaches it.
+   translation reaches it. With the original leading, keep the pointer over
+   the column being read and confirm that the translation follows its lines.
 8. Navigate original pages through the toolbar in linked and independent modes.
 9. Close and reopen the project; confirm the same document identity, artifacts,
    and alignments are reused.

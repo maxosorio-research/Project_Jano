@@ -16,10 +16,13 @@ Notable changes to Jano are recorded here.
 
 ### Changed
 
-- When the translation leads, the original scrolls to the exact corresponding
-  line and may move up to the top of the next column. When the original leads,
-  it keeps the monotonic reading estimate, and the translation never moves
-  against it.
+- Synchronized scrolling follows the exact lines in both directions. When the
+  translation leads, the original scrolls to the corresponding line and may
+  move up to the top of the next column. When the original leads, the
+  translation follows the line at its focus; on multi-column pages, the
+  column under the pointer, or else the one being read. Changing which panel
+  leads moves neither panel, and the translation never moves against the
+  original.
 - Page frames take each page's real size before rendering, and pages far from
   the viewport release their canvas and text layer.
 
