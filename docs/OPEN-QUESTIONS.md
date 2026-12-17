@@ -66,12 +66,13 @@ The goal is logical reading order and segment/source location preservation.
 
 Open:
 - exact extraction library/tool beyond PDF.js rendering;
-- strategy for multi-column reading order;
-- locator representation that best round-trips into the viewer.
+- strategy for multi-column reading order.
 
 The current implementation uses coordinate-aware PDF.js extraction and bundled
-English OCR only when native text is deficient. Precise source rectangles and
-additional OCR languages remain open.
+English OCR only when native text is deficient. ADR 0016 settles the locator
+representation for native text: one normalized box per line, persisted with
+each source segment. Boxes for OCR pages and additional OCR languages remain
+open.
 
 ## 5. Toolbar placement
 

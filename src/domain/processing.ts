@@ -14,6 +14,20 @@ export type MathObject = {
   originalCrop: string | null;
 };
 
+/** A box on a PDF page, as fractions of the page size (origin: top-left). */
+export type NormalizedRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+/** Where a source segment's text lies on its page: one box per line, in reading order. */
+export type SourceLocator = {
+  page: number;
+  rects: NormalizedRect[];
+};
+
 export type SourceSegment = {
   segmentId: string;
   parentSegmentId?: string;
@@ -28,6 +42,7 @@ export type SourceSegment = {
     | "table-marker";
   text: string;
   extractionMethod: ProcessingMethod;
+  sourceLocator?: SourceLocator;
 };
 
 export type TranslatedSegment = {

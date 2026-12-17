@@ -26,6 +26,7 @@ import type { SettingsRepository } from "../application/ports/SettingsRepository
 import type { SourceFileGateway } from "../application/ports/SourceFileGateway";
 import {
   followerScrollTop,
+  followsLeaderDirection,
   mapSemanticPosition,
   type ReaderSide,
   type ReaderSurfaceHandle,
@@ -146,6 +147,10 @@ export function App({
   const sourceReaderRef = useRef<PdfReaderHandle>(null);
   const translationReaderRef = useRef<ReaderSurfaceHandle>(null);
   const lastLeaderRef = useRef<ReaderSide>("source");
+  const lastScrollTopRef = useRef<Record<ReaderSide, number | null>>({
+    source: null,
+    translation: null,
+  });
   const suppressedScrollRef = useRef<{
     side: ReaderSide;
     until: number;
@@ -630,6 +635,8 @@ export function App({
       const leaderSnapshot = leader?.snapshot();
       const followerSnapshot = follower?.snapshot();
       if (!leaderSnapshot || !followerSnapshot) return;
+      const previousLeaderTop = lastScrollTopRef.current[leaderSide];
+      lastScrollTopRef.current[leaderSide] = leaderSnapshot.scrollTop;
 
       const focusRatio = 0.35;
       const leaderPosition =
@@ -653,11 +660,25 @@ export function App({
       ) {
         return;
       }
+      // The translation may follow the original's exact columns back up a
+      // page, but it never moves against the original while that one leads.
+      if (
+        behavior === "auto" &&
+        leaderSide === "source" &&
+        previousLeaderTop !== null &&
+        !followsLeaderDirection(
+          leaderSnapshot.scrollTop - previousLeaderTop,
+          nextScrollTop - followerSnapshot.scrollTop,
+        )
+      ) {
+        return;
+      }
       suppressedScrollRef.current = {
         side: followerSide,
         until: performance.now() + (behavior === "smooth" ? 700 : 160),
       };
       follower?.scrollTo(nextScrollTop, behavior);
+      lastScrollTopRef.current[followerSide] = nextScrollTop;
     },
     [panelLocks, panelRatio, readerDocument, scrollMode],
   );
@@ -691,6 +712,12 @@ export function App({
   const handleSourceScroll = useCallback(
     () => handleReaderScroll("source"),
     [handleReaderScroll],
+  );
+  // A page render or zoom moves content without a scroll: re-apply the
+  // current leader instead of letting the original take the lead.
+  const handleSourceLayoutChange = useCallback(
+    () => synchronizeFrom(lastLeaderRef.current),
+    [synchronizeFrom],
   );
   const handleTranslationScroll = useCallback(
     () => handleReaderScroll("translation"),
@@ -1002,6 +1029,7 @@ export function App({
               onSelectionChange={handleSourceSelection}
               onUserIntent={handleSourceIntent}
               onViewportChange={handleSourceScroll}
+              onLayoutChange={handleSourceLayoutChange}
               onViewStateChange={setPdfViewState}
               projectedSegmentIds={projectedSourceSegmentIds}
               ref={sourceReaderRef}

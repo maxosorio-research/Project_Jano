@@ -13,11 +13,39 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type {
   PdfDocumentAdapter,
   PdfDocumentHandle,
+  PdfPageDimensions,
   PdfPageRenderJob,
+  PdfPageTextLayout,
 } from "../../application/ports/PdfDocumentAdapter";
-import { reconstructPdfReadingOrder } from "./pdfReadingOrder";
+import type { NormalizedRect } from "../../domain/processing";
+import {
+  reconstructPdfReadingLayout,
+  type PdfSpaceLine,
+} from "./pdfReadingOrder";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
+
+function normalizedLineRect(
+  line: PdfSpaceLine,
+  toViewport: (x: number, y: number) => [number, number],
+  width: number,
+  height: number,
+): NormalizedRect {
+  const [x1, y1] = toViewport(line.left, line.bottom);
+  const [x2, y2] = toViewport(line.right, line.top);
+  const left = unit(Math.min(x1, x2) / width);
+  const top = unit(Math.min(y1, y2) / height);
+  return {
+    x: left,
+    y: top,
+    width: unit(Math.max(x1, x2) / width) - left,
+    height: unit(Math.max(y1, y2) / height) - top,
+  };
+}
+
+function unit(value: number): number {
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+}
 
 class PdfJsDocumentHandle implements PdfDocumentHandle {
   readonly pageCount: number;
@@ -30,6 +58,10 @@ class PdfJsDocumentHandle implements PdfDocumentHandle {
   }
 
   async extractPageText(pageNumber: number): Promise<string> {
+    return (await this.extractPageLayout(pageNumber)).text;
+  }
+
+  async extractPageLayout(pageNumber: number): Promise<PdfPageTextLayout> {
     const page = await this.document.getPage(pageNumber);
     const content = await page.getTextContent({ includeMarkedContent: true });
     const viewport = page.getViewport({ scale: 1 });
@@ -47,10 +79,35 @@ class PdfJsDocumentHandle implements PdfDocumentHandle {
         height: Math.max(item.height, 1),
         sourceIndex,
       }));
-    return reconstructPdfReadingOrder(items, {
+    const layout = reconstructPdfReadingLayout(items, {
       width: viewport.width,
       height: viewport.height,
     });
+    // The viewport handles page rotation and offset page boxes.
+    const toViewport = (x: number, y: number) =>
+      viewport.convertToViewportPoint(x, y) as [number, number];
+    return {
+      text: layout.text,
+      lines: layout.lines.map((line) => ({
+        text: line.text,
+        rect: normalizedLineRect(
+          line,
+          toViewport,
+          viewport.width,
+          viewport.height,
+        ),
+      })),
+    };
+  }
+
+  async pageDimensions(): Promise<PdfPageDimensions[]> {
+    return Promise.all(
+      Array.from({ length: this.pageCount }, async (_, index) => {
+        const page = await this.document.getPage(index + 1);
+        const viewport = page.getViewport({ scale: 1 });
+        return { width: viewport.width, height: viewport.height };
+      }),
+    );
   }
 
   async inspectPageVisuals(pageNumber: number) {

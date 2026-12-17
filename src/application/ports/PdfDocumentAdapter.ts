@@ -1,6 +1,20 @@
+import type { NormalizedRect } from "../../domain/processing";
+
 export type PdfPageDimensions = {
   width: number;
   height: number;
+};
+
+/** One rendered text line and its box on the page. */
+export type PdfTextLine = {
+  text: string;
+  rect: NormalizedRect;
+};
+
+/** Page text plus the box of every line, both in the same reading order. */
+export type PdfPageTextLayout = {
+  text: string;
+  lines: PdfTextLine[];
 };
 
 export type PdfPageVisualSummary = {
@@ -18,6 +32,9 @@ export interface PdfPageRenderJob {
 export interface PdfDocumentHandle {
   readonly pageCount: number;
   extractPageText(pageNumber: number): Promise<string>;
+  extractPageLayout?(pageNumber: number): Promise<PdfPageTextLayout>;
+  /** Unscaled size of every page, in page order. */
+  pageDimensions?(): Promise<PdfPageDimensions[]>;
   inspectPageVisuals?(pageNumber: number): Promise<PdfPageVisualSummary>;
   renderPageImage(pageNumber: number, scale: number): Promise<Blob>;
   renderPage(

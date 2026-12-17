@@ -9,9 +9,26 @@ Notable changes to Jano are recorded here.
 - Persistent translation text controls beside **Resegmentar** for font size,
   reading font, line spacing, and alignment, with a one-click reset to the
   reader defaults.
+- Line-accurate source locators (ADR 0016). Native extraction stores one box
+  per line for every segment. PDF anchors, selection, and projected
+  counterparts follow the real lines, including on two-column pages, and
+  **Resegmentar** shares those lines among its sentence units.
+
+### Changed
+
+- When the translation leads, the original scrolls to the exact corresponding
+  line and may move up to the top of the next column. When the original leads,
+  it keeps the monotonic reading estimate, and the translation never moves
+  against it.
+- Page frames take each page's real size before rendering, and pages far from
+  the viewport release their canvas and text layer.
 
 ### Fixed
 
+- A page finishing its render no longer makes the original take the lead from
+  the translation and pull it to a different place.
+- Locking a panel, changing the panel ratio, or toggling synchronization no
+  longer renders every PDF page again.
 - Paragraphs longer than 1,400 characters are split only at sentence
   boundaries and keep their exact text. Decimals, p-values, DOIs, URLs, and
   abbreviations such as "e.g." are no longer broken or re-spaced
@@ -22,7 +39,8 @@ Notable changes to Jano are recorded here.
   explicit `$$…$$` display math no longer collapses into inline math.
 - Documents processed earlier keep their stored segments. The reader stops
   rendering their currency as formulas immediately; regenerate a translation
-  to repair split numbers and translate the affected spans.
+  to repair split numbers, translate the affected spans, and gain line-accurate
+  locators.
 
 ## 0.1.0-rc.1 — 2026-09-20
 

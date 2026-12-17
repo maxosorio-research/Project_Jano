@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PDF_FOOTNOTE_BOUNDARY } from "../../application/ports/PdfDocumentAdapter";
 import {
+  reconstructPdfReadingLayout,
   reconstructPdfReadingOrder,
   type PositionedPdfText,
 } from "./pdfReadingOrder";
@@ -55,6 +56,34 @@ describe("PDF reading order", () => {
     expect(reconstructPdfReadingOrder(items, { width: 450, height: 650 })).toBe(
       "Left one\nLeft two\n\nRight one\nRight two",
     );
+  });
+
+  it("returns every rendered line with its box in reading order", () => {
+    const items = [
+      item("Right one", 250, 500, 140, 10, 3),
+      item("Left two", 60, 480, 140, 10, 2),
+      item("Right two", 250, 480, 140, 10, 4),
+      item("Left one", 60, 500, 120, 10, 0),
+      item("1", 180, 504, 4, 6, 1),
+    ];
+    const page = { width: 450, height: 650 };
+    const layout = reconstructPdfReadingLayout(items, page);
+
+    expect(layout.text).toBe("Left one 1\nLeft two\n\nRight one\nRight two");
+    expect(layout.text).toBe(reconstructPdfReadingOrder(items, page));
+    expect(layout.lines.map((line) => line.text)).toEqual([
+      "Left one 1",
+      "Left two",
+      "Right one",
+      "Right two",
+    ]);
+    // The box spans every glyph of the line, including the raised note, and
+    // reaches a fifth of the font size below the baseline.
+    expect(layout.lines[0].left).toBe(60);
+    expect(layout.lines[0].right).toBe(184);
+    expect(layout.lines[0].bottom).toBeCloseTo(498);
+    expect(layout.lines[0].top).toBeCloseTo(508.8);
+    expect(layout.lines[2]).toMatchObject({ left: 250, right: 390 });
   });
 
   it("joins adjacent typographic fragments without inventing spaces", () => {

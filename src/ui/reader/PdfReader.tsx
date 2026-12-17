@@ -10,14 +10,23 @@ import {
 import type {
   PdfDocumentAdapter,
   PdfDocumentHandle,
+  PdfPageDimensions,
 } from "../../application/ports/PdfDocumentAdapter";
 import type { SourceFileGateway } from "../../application/ports/SourceFileGateway";
-import type { ReaderSurfaceHandle } from "../../application/reader/semanticScroll";
+import type {
+  ReaderSurfaceHandle,
+  SegmentBounds,
+} from "../../application/reader/semanticScroll";
 import { selectedOverlappingSegmentIds } from "../../application/reader/selectionProjection";
 import {
   locateVisiblePage,
   type SourceViewerLocator,
 } from "../../application/reader/locateVisiblePage";
+import {
+  pageAnchors,
+  pagePieces,
+  readingBands,
+} from "../../application/reader/sourceAnchors";
 import type { SourceSegment } from "../../domain/processing";
 
 type PdfSource = {
@@ -36,6 +45,8 @@ type PdfReaderProps = {
   segments?: SourceSegment[];
   onUserIntent?(): void;
   onViewportChange?(): void;
+  /** Page geometry changed without the reader scrolling (render or zoom). */
+  onLayoutChange?(): void;
   onViewStateChange?(state: PdfReaderViewState): void;
 };
 
@@ -55,6 +66,10 @@ export interface PdfReaderHandle extends ReaderSurfaceHandle {
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 2.5;
 const SCALE_STEP = 0.25;
+// US Letter, used only until the real page sizes are known.
+const FALLBACK_PAGE_SIZE: PdfPageDimensions = { width: 612, height: 792 };
+// Pages further than this from the viewport release their canvas.
+const RENDER_MARGIN = "1600px 0px";
 
 function messageFrom(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -64,40 +79,22 @@ type PdfPageViewProps = {
   document: PdfDocumentHandle;
   pageNumber: number;
   scale: number;
+  size: PdfPageDimensions;
   scrollRoot: HTMLElement | null;
   projectedSegmentIds: ReadonlySet<string>;
   segments: SourceSegment[];
   onRendered(): void;
 };
 
-type SegmentAnchor = {
-  segmentId: string;
-  top: number;
-  height: number;
-};
-
-function layoutSegmentAnchors(segments: SourceSegment[]): SegmentAnchor[] {
-  const weights = segments.map((segment) => Math.max(40, segment.text.length));
-  const total = weights.reduce((sum, value) => sum + value, 0);
-  let cursor = 0;
-  return segments.map((segment, index) => {
-    const start = total ? cursor / total : index / Math.max(1, segments.length);
-    cursor += weights[index];
-    const end = total
-      ? cursor / total
-      : (index + 1) / Math.max(1, segments.length);
-    return {
-      segmentId: segment.segmentId,
-      top: start * 100,
-      height: Math.max(0.5, (end - start) * 100),
-    };
-  });
+function percent(value: number): string {
+  return `${value * 100}%`;
 }
 
 function PdfPageView({
   document,
   pageNumber,
   scale,
+  size,
   scrollRoot,
   projectedSegmentIds,
   segments,
@@ -108,24 +105,21 @@ function PdfPageView({
   const textLayerRef = useRef<HTMLDivElement>(null);
   const [shouldRender, setShouldRender] = useState(pageNumber <= 2);
   const [error, setError] = useState<string | null>(null);
-  const anchors = useMemo(() => layoutSegmentAnchors(segments), [segments]);
+  const anchors = useMemo(() => pageAnchors(segments), [segments]);
 
   useEffect(() => {
-    if (shouldRender || !pageRef.current || !scrollRoot) {
-      return;
-    }
+    const page = pageRef.current;
+    if (!page || !scrollRoot) return;
+    // Rendering follows the viewport both ways, so long documents release
+    // the canvas and text layer of pages that are far away.
     const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShouldRender(true);
-          observer.disconnect();
-        }
-      },
-      { root: scrollRoot, rootMargin: "900px 0px" },
+      (entries) =>
+        setShouldRender(entries.some((entry) => entry.isIntersecting)),
+      { root: scrollRoot, rootMargin: RENDER_MARGIN },
     );
-    observer.observe(pageRef.current);
+    observer.observe(page);
     return () => observer.disconnect();
-  }, [scrollRoot, shouldRender]);
+  }, [scrollRoot]);
 
   useEffect(() => {
     if (
@@ -169,23 +163,30 @@ function PdfPageView({
       data-page-number={pageNumber}
       ref={pageRef}
       style={{
-        width: `${612 * scale}px`,
-        height: `${792 * scale}px`,
+        width: `${size.width * scale}px`,
+        height: `${size.height * scale}px`,
       }}
     >
       <div aria-hidden="true" className="pdf-semantic-anchors">
-        {anchors.map((anchor) => (
-          <span
-            className={`pdf-semantic-anchor ${
-              projectedSegmentIds.has(anchor.segmentId)
-                ? "projected-counterpart"
-                : ""
-            }`}
-            data-segment-id={anchor.segmentId}
-            key={anchor.segmentId}
-            style={{ top: `${anchor.top}%`, height: `${anchor.height}%` }}
-          />
-        ))}
+        {anchors.flatMap((anchor) =>
+          anchor.rects.map((rect, index) => (
+            <span
+              className={`pdf-semantic-anchor ${
+                projectedSegmentIds.has(anchor.segmentId)
+                  ? "projected-counterpart"
+                  : ""
+              }`}
+              data-segment-id={anchor.segmentId}
+              key={`${anchor.segmentId}:${index}`}
+              style={{
+                left: percent(rect.x),
+                top: percent(rect.y),
+                width: percent(rect.width),
+                height: percent(rect.height),
+              }}
+            />
+          )),
+        )}
       </div>
       {shouldRender ? (
         <>
@@ -217,11 +218,19 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
       segments = [],
       onUserIntent,
       onViewportChange,
+      onLayoutChange,
       onViewStateChange,
     },
     ref,
   ) {
     const [document, setDocument] = useState<PdfDocumentHandle | null>(null);
+    const [loadedSizes, setLoadedSizes] = useState<{
+      document: PdfDocumentHandle;
+      sizes: PdfPageDimensions[];
+    } | null>(null);
+    const pageSizes =
+      loadedSizes?.document === document ? loadedSizes.sizes : null;
+    const pendingUpdate = useRef({ viewport: false, layout: false });
     const [error, setError] = useState<string | null>(null);
     const [scale, setScale] = useState(initialScale);
     const [locator, setLocator] = useState<SourceViewerLocator>({
@@ -278,16 +287,43 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
       }
     }, []);
 
-    const scheduleLocatorUpdate = useCallback(() => {
-      if (frameRequest.current !== null) {
-        return;
-      }
-      frameRequest.current = requestAnimationFrame(() => {
-        frameRequest.current = null;
-        updateLocator();
-        onViewportChange?.();
-      });
-    }, [onViewportChange, updateLocator]);
+    // The latest callbacks are read through refs so that the page render
+    // handler stays stable: toggling locks or synchronization must not make
+    // every page render again.
+    const onViewportChangeRef = useRef(onViewportChange);
+    const onLayoutChangeRef = useRef(onLayoutChange);
+    useEffect(() => {
+      onViewportChangeRef.current = onViewportChange;
+      onLayoutChangeRef.current = onLayoutChange;
+    });
+
+    // A scroll makes this panel the leader; a finished page render or a zoom
+    // only changes geometry and must not take the lead from the translation.
+    const scheduleUpdate = useCallback(
+      (kind: "viewport" | "layout") => {
+        pendingUpdate.current[kind] = true;
+        if (frameRequest.current !== null) {
+          return;
+        }
+        frameRequest.current = requestAnimationFrame(() => {
+          frameRequest.current = null;
+          const { viewport } = pendingUpdate.current;
+          pendingUpdate.current = { viewport: false, layout: false };
+          updateLocator();
+          if (viewport) onViewportChangeRef.current?.();
+          else onLayoutChangeRef.current?.();
+        });
+      },
+      [updateLocator],
+    );
+    const handleScroll = useCallback(
+      () => scheduleUpdate("viewport"),
+      [scheduleUpdate],
+    );
+    const handlePageRendered = useCallback(
+      () => scheduleUpdate("layout"),
+      [scheduleUpdate],
+    );
 
     const reportSelection = useCallback(() => {
       const root = scrollRef.current;
@@ -326,6 +362,27 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
       };
     }, [documentAdapter, fileGateway, source.relativePath, source.rootPath]);
 
+    useEffect(() => {
+      if (!document?.pageDimensions) return;
+      let active = true;
+      document
+        .pageDimensions()
+        .then((sizes) => {
+          if (active) setLoadedSizes({ document, sizes });
+        })
+        .catch(() => {
+          // Frames keep the fallback size and adopt the real one on render.
+        });
+      return () => {
+        active = false;
+      };
+    }, [document]);
+
+    // Real page sizes move every page below the first one.
+    useEffect(() => {
+      if (pageSizes) scheduleUpdate("layout");
+    }, [pageSizes, scheduleUpdate]);
+
     function changeScale(delta: number) {
       setScale((current) =>
         Math.min(MAX_SCALE, Math.max(MIN_SCALE, current + delta)),
@@ -352,23 +409,45 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
         snapshot() {
           const root = scrollRef.current;
           if (!root) return null;
-          const rootRect = root.getBoundingClientRect();
+          const contentTop = root.getBoundingClientRect().top - root.scrollTop;
+          const bounds: SegmentBounds[] = [];
+          for (const frame of root.querySelectorAll<HTMLElement>(
+            ".pdf-page-frame",
+          )) {
+            const pageSegments = segmentsByPage.get(
+              Number(frame.dataset.pageNumber),
+            );
+            if (!pageSegments?.length) continue;
+            const frameRect = frame.getBoundingClientRect();
+            const top = frameRect.top - contentTop;
+            const height = frameRect.height;
+            const bands = readingBands(pageSegments);
+            const pieces = pagePieces(pageSegments);
+            for (const segment of pageSegments) {
+              const band = bands.get(segment.segmentId);
+              if (!band) continue;
+              const start = top + band.start * height;
+              const spans = pieces?.get(segment.segmentId);
+              bounds.push({
+                segmentId: segment.segmentId,
+                start,
+                end: Math.max(start + 1, top + band.end * height),
+                ...(spans
+                  ? {
+                      pieces: spans.map((span) => ({
+                        start: top + span.start * height,
+                        end: top + span.end * height,
+                      })),
+                    }
+                  : {}),
+              });
+            }
+          }
           return {
             scrollTop: root.scrollTop,
             viewportHeight: root.clientHeight,
             scrollHeight: root.scrollHeight,
-            segments: Array.from(
-              root.querySelectorAll<HTMLElement>(".pdf-semantic-anchor"),
-              (element) => {
-                const rect = element.getBoundingClientRect();
-                const start = rect.top - rootRect.top + root.scrollTop;
-                return {
-                  segmentId: element.dataset.segmentId ?? "",
-                  start,
-                  end: start + Math.max(1, rect.height),
-                };
-              },
-            ).filter((item) => item.segmentId !== ""),
+            segments: bounds,
           };
         },
         scrollTo(scrollTop, behavior = "auto") {
@@ -388,7 +467,13 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
           if (!locked) changeScale(-SCALE_STEP);
         },
       }),
-      [document?.pageCount, goToPage, locator.pageNumber, locked],
+      [
+        document?.pageCount,
+        goToPage,
+        locator.pageNumber,
+        locked,
+        segmentsByPage,
+      ],
     );
 
     useEffect(() => {
@@ -427,7 +512,7 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
           onKeyUp={reportSelection}
           onPointerDown={onUserIntent}
           onPointerUp={reportSelection}
-          onScroll={scheduleLocatorUpdate}
+          onScroll={handleScroll}
           onTouchStart={onUserIntent}
           onWheel={onUserIntent}
           ref={assignScrollRoot}
@@ -438,11 +523,12 @@ export const PdfReader = forwardRef<PdfReaderHandle, PdfReaderProps>(
               <PdfPageView
                 document={document}
                 key={index + 1}
-                onRendered={scheduleLocatorUpdate}
+                onRendered={handlePageRendered}
                 pageNumber={index + 1}
                 projectedSegmentIds={projectedSegments}
                 scale={scale}
                 segments={segmentsByPage.get(index + 1) ?? []}
+                size={pageSizes?.[index] ?? FALLBACK_PAGE_SIZE}
                 scrollRoot={scrollRoot}
               />
             ))}

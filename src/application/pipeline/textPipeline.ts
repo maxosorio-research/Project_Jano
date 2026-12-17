@@ -6,6 +6,7 @@ import type {
 import {
   PDF_FOOTNOTE_BOUNDARY,
   type PdfPageVisualSummary,
+  type PdfTextLine,
 } from "../ports/PdfDocumentAdapter";
 
 const MAX_SEGMENT_CHARACTERS = 1_400;
@@ -17,6 +18,8 @@ export type ExtractedPage = {
   text: string;
   method: ProcessingMethod;
   visuals?: PdfPageVisualSummary;
+  /** Native text lines with their boxes; absent for OCR pages. */
+  lines?: PdfTextLine[];
 };
 
 export function hasUsableNativeText(text: string): boolean {

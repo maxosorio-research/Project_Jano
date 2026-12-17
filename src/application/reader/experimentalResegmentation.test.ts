@@ -49,6 +49,36 @@ describe("experimental sentence-group resegmentation", () => {
     expect(sentenceGroups(`${first} ${second}`, "en")).toEqual([first, second]);
   });
 
+  it("shares the parent's line boxes among its sentence units in order", () => {
+    const source = [
+      "The first sentence contains enough material to stand as an independent synchronization unit.",
+      "The second sentence also contains enough detail to remain independently selectable in the reader.",
+    ].join(" ");
+    const document = paragraphDocument(source, source);
+    document.segments[0].sourceLocator = {
+      page: 1,
+      rects: [0.1, 0.12, 0.14, 0.16].map((y) => ({
+        x: 0.08,
+        y,
+        width: 0.4,
+        height: 0.015,
+      })),
+    };
+
+    const [first, second] = resegmentReaderDocument(document).document.segments;
+    const firstRects = first.sourceLocator?.rects ?? [];
+    const secondRects = second.sourceLocator?.rects ?? [];
+    const coveredWidth = [...firstRects, ...secondRects].reduce(
+      (sum, rect) => sum + rect.width,
+      0,
+    );
+
+    expect(firstRects[0]).toMatchObject({ x: 0.08, y: 0.1 });
+    expect(secondRects.at(-1)?.y).toBe(0.16);
+    expect(secondRects[0].y).toBeGreaterThanOrEqual(firstRects.at(-1)!.y);
+    expect(coveredWidth).toBeCloseTo(1.6);
+  });
+
   it("creates smaller aligned units without losing normalized text", () => {
     const source = [
       "The first sentence contains enough material to stand as an independent synchronization unit.",

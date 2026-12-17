@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Alignment } from "../../domain/processing";
 import {
   followerScrollTop,
+  followsLeaderDirection,
   mapSemanticPosition,
   type SegmentBounds,
 } from "./semanticScroll";
@@ -61,5 +62,66 @@ describe("semantic scroll mapping", () => {
         segments: [],
       }),
     ).toBe(360);
+  });
+
+  describe("on a two-column page with line boxes", () => {
+    const pairs: Alignment[] = ["1", "2"].map((index) => ({
+      alignmentId: `a${index}`,
+      sourceSegmentIds: [`s${index}`],
+      targetSegmentIds: [`t${index}`],
+      type: "1:1",
+      method: "fixture",
+    }));
+    // s1 closes the left column; s2 opens the right column at the top.
+    const columns: SegmentBounds[] = [
+      {
+        segmentId: "s1",
+        start: 0,
+        end: 500,
+        pieces: [
+          { start: 800, end: 820 },
+          { start: 820, end: 840 },
+        ],
+      },
+      {
+        segmentId: "s2",
+        start: 500,
+        end: 1_000,
+        pieces: [
+          { start: 100, end: 120 },
+          { start: 120, end: 140 },
+        ],
+      },
+    ];
+    const translated: SegmentBounds[] = [
+      { segmentId: "t1", start: 0, end: 100 },
+      { segmentId: "t2", start: 100, end: 200 },
+    ];
+
+    it("follows the exact lines, back up to the next column", () => {
+      expect(
+        mapSemanticPosition(pairs, translated, columns, 50, "translation"),
+      ).toBe(820);
+      expect(
+        mapSemanticPosition(pairs, translated, columns, 150, "translation"),
+      ).toBe(120);
+    });
+
+    it("keeps the reading-order estimate when the original leads", () => {
+      expect(
+        mapSemanticPosition(pairs, columns, translated, 250, "source"),
+      ).toBe(50);
+      expect(
+        mapSemanticPosition(pairs, columns, translated, 750, "source"),
+      ).toBe(150);
+    });
+  });
+
+  it("never moves the follower against the leader", () => {
+    expect(followsLeaderDirection(10, 25)).toBe(true);
+    expect(followsLeaderDirection(-10, -3)).toBe(true);
+    expect(followsLeaderDirection(0, -5)).toBe(true);
+    expect(followsLeaderDirection(10, -30)).toBe(false);
+    expect(followsLeaderDirection(-10, 4)).toBe(false);
   });
 });

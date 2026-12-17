@@ -9,7 +9,9 @@ use uuid::Uuid;
 use crate::{
     application::project_service::ProjectService,
     domain::{
-        processing::{AlignmentRecord, DocumentProcessingPayload, ReaderDocumentRecord},
+        processing::{
+            AlignmentRecord, DocumentProcessingPayload, ReaderDocumentRecord, SourceSegmentRecord,
+        },
         project::ProjectSnapshot,
     },
     error::{ProjectError, ProjectResult},
@@ -99,7 +101,10 @@ impl ProcessingService {
             &state_directory.join("source.txt"),
             payload.source_text.as_bytes(),
         )?;
-        write_json_atomic(&state_directory.join("segments.json"), &payload.segments)?;
+        write_json_atomic(
+            &state_directory.join("segments.json"),
+            &segments_with_valid_locators(&payload.segments),
+        )?;
         write_json_atomic(
             &state_directory.join("translation.json"),
             &payload.translations,
@@ -233,6 +238,21 @@ fn validate_payload(document_id: &str, payload: &DocumentProcessingPayload) -> P
     Ok(())
 }
 
+/// A malformed locator must not discard a finished translation: it is dropped
+/// and the reader falls back to an estimated position for that segment.
+fn segments_with_valid_locators(segments: &[SourceSegmentRecord]) -> Vec<SourceSegmentRecord> {
+    segments
+        .iter()
+        .cloned()
+        .map(|mut segment| {
+            if !segment.has_valid_locator() {
+                segment.source_locator = None;
+            }
+            segment
+        })
+        .collect()
+}
+
 fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, value: &T) -> ProjectResult<()> {
     let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| {
         ProjectError::json(format!("Could not serialize {}", path.display()), error)
@@ -276,17 +296,72 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::ProcessingService;
+    use super::{segments_with_valid_locators, ProcessingService};
     use crate::{
         application::project_service::ProjectService,
         domain::{
             processing::{
-                DocumentProcessingPayload, ProcessingMetadata, SourceSegmentRecord,
-                TranslatedSegmentRecord,
+                DocumentProcessingPayload, NormalizedRectRecord, ProcessingMetadata,
+                SourceLocatorRecord, SourceSegmentRecord, TranslatedSegmentRecord,
             },
             project::PairState,
         },
     };
+
+    fn line_locator(page: u32) -> SourceLocatorRecord {
+        SourceLocatorRecord {
+            page,
+            rects: vec![NormalizedRectRecord {
+                x: 0.1,
+                y: 0.2,
+                width: 0.5,
+                height: 0.02,
+            }],
+        }
+    }
+
+    #[test]
+    fn reads_segments_saved_before_source_locators_existed() {
+        let segment: SourceSegmentRecord = serde_json::from_str(
+            r#"{"segmentId":"seg_00001","page":1,"blockType":"paragraph","text":"Text.","extractionMethod":"native"}"#,
+        )
+        .unwrap();
+        assert_eq!(segment.source_locator, None);
+        assert!(!serde_json::to_string(&segment)
+            .unwrap()
+            .contains("sourceLocator"));
+    }
+
+    #[test]
+    fn drops_locators_that_do_not_describe_the_segment_page() {
+        let segment = |page: u32, locator: SourceLocatorRecord| SourceSegmentRecord {
+            segment_id: format!("seg_{page:05}"),
+            page,
+            block_type: "paragraph".into(),
+            text: "Text.".into(),
+            extraction_method: "native".into(),
+            source_locator: Some(locator),
+        };
+        let mut outside = line_locator(3);
+        outside.rects[0].width = 0.95;
+        let checked = segments_with_valid_locators(&[
+            segment(1, line_locator(1)),
+            segment(2, line_locator(1)),
+            segment(3, outside),
+            segment(
+                4,
+                SourceLocatorRecord {
+                    page: 4,
+                    rects: Vec::new(),
+                },
+            ),
+        ]);
+
+        assert_eq!(checked[0].source_locator, Some(line_locator(1)));
+        assert!(checked[1..]
+            .iter()
+            .all(|segment| segment.source_locator.is_none()));
+    }
 
     #[test]
     fn persists_processing_artifacts_and_discovers_generated_markdown() {
@@ -306,6 +381,7 @@ mod tests {
                 block_type: "paragraph".into(),
                 text: "Source text.".into(),
                 extraction_method: "native".into(),
+                source_locator: Some(line_locator(1)),
             }],
             translations: vec![TranslatedSegmentRecord {
                 segment_id: "seg_00001".into(),
@@ -355,6 +431,10 @@ mod tests {
             .unwrap()
             .expect("processed reader document");
         assert_eq!(reader_document.segments.len(), 1);
+        assert_eq!(
+            reader_document.segments[0].source_locator,
+            Some(line_locator(1))
+        );
         assert_eq!(reader_document.translations.len(), 1);
         assert_eq!(reader_document.alignments.len(), 1);
         assert_eq!(reader_document.alignments[0].alignment_type, "1:1");

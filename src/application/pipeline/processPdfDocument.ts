@@ -28,6 +28,7 @@ import {
   validateMathIntegrity,
 } from "./mathProtection";
 import { selectReviewedTranslations } from "./translationReview";
+import { attachSourceLocators } from "./sourceLocators";
 import {
   protectStableTokensInSegments,
   restoreStableTokens,
@@ -86,8 +87,15 @@ export async function processPdfDocument({
         message: `Extrayendo texto de la página ${pageNumber} de ${pdf.pageCount}`,
       });
       let nativeSource = "";
+      let nativeLines: ExtractedPage["lines"];
       try {
-        nativeSource = await pdf.extractPageText(pageNumber);
+        if (pdf.extractPageLayout) {
+          const layout = await pdf.extractPageLayout(pageNumber);
+          nativeSource = layout.text;
+          nativeLines = layout.lines;
+        } else {
+          nativeSource = await pdf.extractPageText(pageNumber);
+        }
       } catch (caught) {
         if (settings.ocrPolicy === "never") {
           throw pipelineError("extracting", caught, "TEXT_EXTRACTION_FAILED");
@@ -115,6 +123,7 @@ export async function processPdfDocument({
           text: nativeSource,
           method: "native",
           visuals,
+          lines: nativeLines,
         });
         continue;
       }
@@ -125,6 +134,7 @@ export async function processPdfDocument({
             text: nativeSource,
             method: "native",
             visuals,
+            lines: nativeLines,
           });
         continue;
       }
@@ -300,7 +310,7 @@ export async function processPdfDocument({
   try {
     return await projectGateway.saveProcessedDocument(rootPath, documentId, {
       sourceText: sourceTextArtifact(pages),
-      segments,
+      segments: attachSourceLocators(segments, pages),
       translations,
       mathObjects: protectedDocument.mathObjects,
       markdown: translatedMarkdown(segments, markdownTranslations),

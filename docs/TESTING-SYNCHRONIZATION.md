@@ -68,6 +68,10 @@ coverage, oscillation, or misleading cross-page correspondence blocks rollout.
 Record the Git tag, Windows version, display scaling, Jano build, Ollama model,
 and result before testing.
 
+Documents processed before ADR 0016 have no source locators and keep
+approximate PDF anchors. To evaluate line-accurate anchors, regenerate F22 once
+with the build under test, then regenerate the structural fixture.
+
 1. Open the active project offline and select F22 without regenerating it.
 2. At the beginning, middle, and final page, scroll the original and confirm the
    translation follows the corresponding segment without oscillation.
@@ -78,7 +82,11 @@ and result before testing.
 6. Lock each panel in turn and confirm it cannot move as a follower; unlocking
    must not jump until realignment or deliberate scrolling.
 7. Select passages on each side and verify that the projected counterpart is a
-   semantic segment highlight, visually distinct from the real selection.
+   semantic segment highlight, visually distinct from the real selection. On a
+   two-column page, select a paragraph in each column and confirm that the
+   highlight covers that paragraph's own lines. With the translation leading,
+   confirm that the original moves up to the top of the right column when the
+   translation reaches it.
 8. Navigate original pages through the toolbar in linked and independent modes.
 9. Close and reopen the project; confirm the same document identity, artifacts,
    and alignments are reused.
@@ -90,8 +98,11 @@ and result before testing.
 - No crash, network dependency, silent regeneration, or source-file mutation.
 - Every persisted source and target segment participates in exactly one current
   generated-ID alignment.
-- Mapping works in both directions and never moves backward while the leader
-  advances through ordered segments.
+- Mapping works in both directions and never moves backward in reading order
+  while the leader advances through ordered segments. On a multi-column page
+  the original may scroll up to the next column when the translation leads;
+  the translation never moves against the original while the original leads
+  (ADR 0016).
 - Independent mode, panel locks, and explicit realignment follow the documented
   UX semantics.
 - Figures, tables, equations, and footnotes degrade to honest page-linked or

@@ -4,6 +4,7 @@ import type {
   SourceSegment,
   TranslatedSegment,
 } from "../../domain/processing";
+import { sliceSourceLocator } from "./sourceAnchors";
 
 const MIN_SENTENCE_GROUP_LENGTH = 90;
 const MAX_SENTENCE_GROUP_LENGTH = 360;
@@ -104,13 +105,25 @@ function subdivideSourceSegment(segment: SourceSegment): SourceSegment[] {
   const units = sentenceGroups(segment.text, "en");
   if (units.length <= 1) return [segment];
 
-  return units.map((text, index) => ({
-    ...segment,
-    segmentId: childId(segment.segmentId, "s", index),
-    parentSegmentId: segment.segmentId,
-    unitOrdinal: index,
-    text,
-  }));
+  // Units are the normalized text split at spaces, so their offsets give the
+  // share of the parent's line boxes that each child covers, without gaps.
+  const total = units.reduce((sum, text) => sum + text.length + 1, -1);
+  let offset = 0;
+  return units.map((text, index) => {
+    const from = offset / total;
+    offset += text.length + 1;
+    const to = index === units.length - 1 ? 1 : offset / total;
+    return {
+      ...segment,
+      segmentId: childId(segment.segmentId, "s", index),
+      parentSegmentId: segment.segmentId,
+      unitOrdinal: index,
+      text,
+      ...(segment.sourceLocator
+        ? { sourceLocator: sliceSourceLocator(segment.sourceLocator, from, to) }
+        : {}),
+    };
+  });
 }
 
 function subdivideTargetSegment(

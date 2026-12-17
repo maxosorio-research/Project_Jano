@@ -35,12 +35,41 @@ type TextLine = {
   referenceHeight: number;
 };
 
+/** A rendered line and the union of its glyph boxes in PDF space (y grows upwards). */
+export type PdfSpaceLine = {
+  text: string;
+  left: number;
+  bottom: number;
+  right: number;
+  top: number;
+};
+
+export type PdfReadingLayout = {
+  text: string;
+  lines: PdfSpaceLine[];
+};
+
 const MAX_PARTITION_DEPTH = 32;
+// Item heights are font sizes measured from the baseline; glyphs also extend
+// below it, so the visible line box starts about a fifth of a size lower.
+const DESCENT_RATIO = 0.2;
 
 export function reconstructPdfReadingOrder(
   sourceItems: PositionedPdfText[],
   page: PdfPageSpace,
 ): string {
+  return reconstructPdfReadingLayout(sourceItems, page).text;
+}
+
+/**
+ * Returns the reading-order text together with the box of every rendered
+ * line, so later stages can place segments on the page. Lines appear in the
+ * same order as their text.
+ */
+export function reconstructPdfReadingLayout(
+  sourceItems: PositionedPdfText[],
+  page: PdfPageSpace,
+): PdfReadingLayout {
   const items = sourceItems.filter(
     (item) =>
       item.text.trim() &&
@@ -49,33 +78,66 @@ export function reconstructPdfReadingOrder(
       Number.isFinite(item.width) &&
       Number.isFinite(item.height),
   );
-  if (!items.length) return "";
+  if (!items.length) return { text: "", lines: [] };
 
   const footnoteTop = detectFootnoteTop(items, page);
   if (footnoteTop !== null) {
-    const body = items.filter((item) => item.y + item.height / 2 > footnoteTop);
-    const footnotes = items.filter(
-      (item) => item.y + item.height / 2 <= footnoteTop,
+    const body = orderedLayout(
+      items.filter((item) => item.y + item.height / 2 > footnoteTop),
+      page,
     );
-    return [
-      orderedText(body, page),
-      PDF_FOOTNOTE_BOUNDARY,
-      orderedText(footnotes, page),
-    ]
-      .filter(Boolean)
-      .join("\n\n")
-      .trim();
+    const footnotes = orderedLayout(
+      items.filter((item) => item.y + item.height / 2 <= footnoteTop),
+      page,
+    );
+    return {
+      text: [body.text, PDF_FOOTNOTE_BOUNDARY, footnotes.text]
+        .filter(Boolean)
+        .join("\n\n")
+        .trim(),
+      lines: [...body.lines, ...footnotes.lines],
+    };
   }
 
-  return orderedText(items, page);
+  return orderedLayout(items, page);
 }
 
-function orderedText(items: PositionedPdfText[], page: PdfPageSpace): string {
-  return partitionIntoReadingRegions(items, page)
-    .map(regionText)
-    .filter(Boolean)
-    .join("\n\n")
-    .trim();
+function orderedLayout(
+  items: PositionedPdfText[],
+  page: PdfPageSpace,
+): PdfReadingLayout {
+  const blocks = partitionIntoReadingRegions(items, page)
+    .flatMap(regionRuns)
+    .map((run) =>
+      sortedLines(run)
+        .map((line) => ({ line, text: lineText(line) }))
+        .filter((entry) => entry.text),
+    );
+  return {
+    text: blocks
+      .map((block) => block.map((entry) => entry.text).join("\n"))
+      .filter(Boolean)
+      .join("\n\n")
+      .trim(),
+    lines: blocks.flat().map(({ line, text }) => ({ text, ...lineBox(line) })),
+  };
+}
+
+function lineBox(line: TextLine): Omit<PdfSpaceLine, "text"> {
+  const regular = line.items.filter(
+    (item) => item.height <= line.referenceHeight * 1.8,
+  );
+  const vertical = regular.length ? regular : line.items;
+  return {
+    left: Math.min(...line.items.map((item) => item.x)),
+    right: Math.max(...line.items.map((item) => item.x + item.width)),
+    bottom: Math.min(
+      ...vertical.map((item) => item.y - item.height * DESCENT_RATIO),
+    ),
+    top: Math.max(
+      ...vertical.map((item) => item.y + item.height * (1 - DESCENT_RATIO)),
+    ),
+  };
 }
 
 function detectFootnoteTop(
@@ -200,20 +262,20 @@ function mergeRanges(ranges: Range[]): Range[] {
   return merged;
 }
 
-function regionText(items: PositionedPdfText[]): string {
+function regionRuns(items: PositionedPdfText[]): PositionedPdfText[][] {
   const sourceRuns = splitAtVerticalSourceResets(items);
-  if (sourceRuns.length > 1) {
-    return sourceRuns.map(renderLines).filter(Boolean).join("\n\n");
-  }
-  return renderLines(items);
+  return sourceRuns.length > 1 ? sourceRuns : [items];
 }
 
 function renderLines(items: PositionedPdfText[]): string {
-  const lines = groupLines(items).sort(
+  return sortedLines(items).map(lineText).filter(Boolean).join("\n");
+}
+
+function sortedLines(items: PositionedPdfText[]): TextLine[] {
+  return groupLines(items).sort(
     (left, right) =>
       right.baseline - left.baseline || lineStart(left) - lineStart(right),
   );
-  return lines.map(lineText).filter(Boolean).join("\n");
 }
 
 function splitAtVerticalSourceResets(

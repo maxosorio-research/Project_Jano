@@ -96,23 +96,26 @@ type Segment = {
 };
 ```
 
-Example locator:
+Source locator (ADR 0016), persisted as `sourceLocator` in `segments.json` for
+segments extracted from a native PDF text layer:
 
 ```ts
 type SourceLocator = {
-  page?: number;
-  textStart?: number;
-  textEnd?: number;
-  viewportHint?: {
-    x?: number;
-    y?: number;
-    width?: number;
-    height?: number;
-  };
+  page: number; // the segment's own page
+  rects: NormalizedRect[]; // one box per line, in reading order
+};
+
+type NormalizedRect = {
+  x: number; // fractions of the page box, origin at the top-left corner
+  y: number;
+  width: number;
+  height: number;
 };
 ```
 
-The exact locator representation depends on PDF extraction/viewer behavior and may change.
+The locator is optional. OCR segments, synthetic markers, and documents
+processed before ADR 0016 have none; the reader then estimates positions from
+reading order and text weight.
 
 ### Milestone 2 viewer-locator experiment
 

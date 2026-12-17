@@ -53,7 +53,8 @@ export function selectedOverlappingSegmentIds(
   );
   if (!selectionRects.length) return [];
 
-  return Array.from(root.querySelectorAll<HTMLElement>(selector))
+  // A segment may own several line boxes; report each segment once.
+  const segmentIds = Array.from(root.querySelectorAll<HTMLElement>(selector))
     .filter((element) => {
       const elementRect = element.getBoundingClientRect();
       return selectionRects.some(
@@ -66,6 +67,7 @@ export function selectedOverlappingSegmentIds(
     })
     .map((element) => element.dataset.segmentId ?? "")
     .filter(Boolean);
+  return [...new Set(segmentIds)];
 }
 
 export function projectedSegmentIds(
